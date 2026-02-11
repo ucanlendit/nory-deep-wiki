@@ -96,7 +96,7 @@ class OpenRouterClient(ModelClient):
 
             # Ensure model is specified
             if "model" not in api_kwargs:
-                api_kwargs["model"] = "openai/gpt-3.5-turbo"
+                api_kwargs["model"] = "openai/gpt-5-nano-2025-08-07"
 
             return api_kwargs
 

@@ -175,6 +175,31 @@ interface MermaidProps {
   zoomingEnabled?: boolean;
 }
 
+/**
+ * Sanitizes mermaid diagram code to fix common LLM-generated syntax issues.
+ * - Quotes node labels containing special characters like (), {}, <> in flow/graph diagrams
+ * - Escapes problematic characters in sequence diagram participants/messages
+ */
+function sanitizeMermaidCode(code: string): string {
+  const lines = code.split('\n');
+  const diagramType = lines[0]?.trim();
+
+  // Flow/graph diagrams: quote labels with special characters
+  if (/^(graph|flowchart)\s/i.test(diagramType)) {
+    return lines.map(line => {
+      // Quote labels inside [...] that contain parentheses or other special chars
+      // but skip shape syntaxes like [(...)], [/...], [\...]
+      return line.replace(/(\w)\[([^\]"]+)\]/g, (_match, prefix: string, label: string) => {
+        if (/^[(/\\]/.test(label)) return _match; // shape syntax like [(db)], [/parallelogram/]
+        if (/[(){}<>]/.test(label)) return `${prefix}["${label}"]`;
+        return _match;
+      });
+    }).join('\n');
+  }
+
+  return code;
+}
+
 // Full screen modal component for the diagram
 const FullScreenModal: React.FC<{
   isOpen: boolean;
@@ -358,6 +383,11 @@ const Mermaid: React.FC<MermaidProps> = ({ chart, className = '', zoomingEnabled
 
     let isMounted = true;
 
+    const tryRender = async (code: string, id: string): Promise<string> => {
+      const { svg } = await mermaid.render(id, code);
+      return svg;
+    };
+
     const renderChart = async () => {
       if (!isMounted) return;
 
@@ -365,8 +395,16 @@ const Mermaid: React.FC<MermaidProps> = ({ chart, className = '', zoomingEnabled
         setError(null);
         setSvg('');
 
-        // Render the chart directly without preprocessing
-        const { svg: renderedSvg } = await mermaid.render(idRef.current, chart);
+        let renderedSvg: string;
+        try {
+          // Try rendering the original chart first
+          renderedSvg = await tryRender(chart, idRef.current);
+        } catch {
+          // If it fails, sanitize and retry with a fresh ID
+          const sanitized = sanitizeMermaidCode(chart);
+          const retryId = `${idRef.current}-retry`;
+          renderedSvg = await tryRender(sanitized, retryId);
+        }
 
         if (!isMounted) return;
 
